@@ -44,7 +44,8 @@ function sensorCard(s, idx) {
     s.ok ? scale(s) : h('p', { class: 'terr small' }, s.error || 'keine Verbindung'),
     h('div', { class: 'tfoot small' },
       day ? h('span', { class: 'num' }, `24 h: min ${deg(day.min)} · max ${deg(day.max)} · Ø ${deg(day.avg)}`) : h('span', { class: 'muted' }, 'Noch kein Verlauf'),
-      h('span', { class: 'muted mono' }, [s.location, s.host, s.mac].filter(Boolean).join(' · '))));
+      h('span', { class: 'muted mono', title: s.attrs ? `Rohwerte der TME: ${Object.entries(s.attrs).map(([k, v]) => `${k}=${v}`).join(' ')}` : '' }, [s.location, s.host, s.mac].filter(Boolean).join(' · '))),
+    s.ok && s.min === null && s.max === null && h('p', { class: 'muted small tnolim' }, 'Keine Grenzwerte gesetzt (an der TME: Settings › Sensor).'));
 }
 
 /** Verlauf aller Fühler: eine Linie je Fühler, Lücken bei fehlenden Messungen, Fadenkreuz mit allen Werten. */

@@ -27,10 +27,23 @@ class TmeError(Exception):
 
 
 def _num(v, div=10.0):
-    try:
-        return int(v) / div
-    except (TypeError, ValueError):
+    """„237“ (× 10, Handbuch) oder „23.7“ (Dezimalzahl, neuere Firmware) → 23.7; leer → None."""
+    s = str(v).strip().replace(",", ".") if v is not None else ""
+    if not s:
         return None
+    try:
+        return float(s) if "." in s else int(s) / div
+    except ValueError:
+        return None
+
+
+def _limit(a, *names, div=10.0):
+    """Erster gesetzter Grenzwert; ±999,9 / 9999 sind Platzhalter der TME für „nicht gesetzt“."""
+    for n in names:
+        v = _num(a.get(n), div)
+        if v is not None and abs(v) < 999:
+            return v
+    return None
 
 
 def to_c(v, unit):
@@ -65,18 +78,27 @@ def parse_xml(text):
     a = {k.rsplit("}", 1)[-1].lower(): v for k, v in sns.attrib.items()}
     unit = int(a.get("unit", "0") or 0)
     status = int(a.get("status", "0") or 0)
-    val = _num(a.get("val"))
-    ok = status == 0 and val is not None and val != 999.9
+    dec = "." in str(a.get("val", "")) or "," in str(a.get("val", ""))   # Dezimalformat → Grenzen auch nicht × 10
+    div = 1.0 if dec else 10.0
+    val = _num(a.get("val"), div)
+    ok = status == 0 and val is not None and abs(val) < 999
+    temp = to_c(val, unit) if ok else None
+    lo_lim = to_c(_limit(a, "w-min", "min", "lo-limit", "limit-lo", div=div), unit)
+    hi_lim = to_c(_limit(a, "w-max", "max", "hi-limit", "limit-hi", div=div), unit)
+    # hi/lo meldet die TME selbst; fehlen die Attribute, aus Wert und Grenzen bestimmen
+    hi = a["hi"] == "1" if "hi" in a else (temp is not None and hi_lim is not None and temp > hi_lim)
+    lo = a["lo"] == "1" if "lo" in a else (temp is not None and lo_lim is not None and temp <= lo_lim)
     return {
         "status": status,
         "valid": ok,
         "statusText": None if ok else STATUS_TEXT.get(status, f"Status {status}"),
-        "temp": to_c(val, unit) if ok else None,
+        "temp": temp,
         "unit": "°F" if unit == 1 else "°C",
-        "min": to_c(_num(a.get("min")), unit),
-        "max": to_c(_num(a.get("max")), unit),
-        "hi": a.get("hi") == "1",
-        "lo": a.get("lo") == "1",
+        "min": lo_lim,
+        "max": hi_lim,
+        "hi": hi,
+        "lo": lo,
+        "attrs": a,                    # Rohattribute (Diagnose)
         "location": ((st.get("location") if st is not None else None) or a.get("location") or "").strip(),
         "mac": (st.get("mac") if st is not None else None) or "",
     }

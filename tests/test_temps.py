@@ -111,3 +111,13 @@ def test_parse_namespace_and_errors():
         parse_xml("<html><body>Login<br></body></html>")
     with pytest.raises(TmeError, match="Kein Messwert"):
         parse_xml("<root><foo/></root>")
+
+
+def test_parse_placeholder_and_watch_limits():
+    d = parse_xml('<root xmlns="http://www.papouch.com/xml/tme/act"><sns id="1" type="1" status="0" unit="0" val="24.6" '
+                  'w-min="18" w-max="27.5" e-min-val=" -999.9" e-max-val=" 999.9"/><status location="Labor" mac="x"/></root>')
+    assert d["temp"] == 24.6 and d["min"] == 18.0 and d["max"] == 27.5 and not d["hi"] and not d["lo"]
+    d = parse_xml('<root><sns status="0" unit="0" val="300" min="-9999" max="9999" w-max="280"/></root>')
+    assert d["temp"] == 30.0 and d["min"] is None and d["max"] == 28.0 and d["hi"] is True
+    d = parse_xml('<root><sns status="0" unit="0" val="215" min="-9999" max="9999" hi="0" lo="0"/></root>')
+    assert d["min"] is None and d["max"] is None

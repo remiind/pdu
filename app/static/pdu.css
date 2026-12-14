@@ -229,7 +229,7 @@ a.jl { text-decoration: underline; text-decoration-style: dotted; }
 .ttrack { position: relative; height: 8px; border-radius: 99px; background: linear-gradient(90deg, color-mix(in srgb, var(--t1) 35%, transparent), color-mix(in srgb, var(--ok) 30%, transparent) 35% 65%, color-mix(in srgb, var(--bad) 40%, transparent)); box-shadow: inset 0 0 0 1px var(--line); }
 .tmark { position: absolute; top: 50%; width: 14px; height: 14px; border-radius: 50%; background: var(--ink); border: 3px solid var(--surface); transform: translate(-50%, -50%); box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: left .4s; }
 .tlim { display: flex; justify-content: space-between; font-size: .74rem; color: var(--muted); } .tlim span:nth-child(2) { opacity: .7; }
-.terr { color: var(--bad); margin: 0; }
+.terr { color: var(--bad); margin: 0; } .tnolim { margin: -.2rem 0 0; }
 .tfoot { display: flex; flex-direction: column; gap: .15rem; border-top: 1px solid var(--line); padding-top: .55rem; } .tfoot .mono { font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .thhead { align-items: center; flex-wrap: wrap; margin-bottom: .6rem; } .thhead h2 { margin: 0; }
 .tlegend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; flex: 1; font-size: .84rem; color: var(--muted); }
