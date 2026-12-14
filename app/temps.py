@@ -39,17 +39,30 @@ def to_c(v, unit):
     return round((v - 32) * 5 / 9, 1) if unit == 1 else round(v, 1)
 
 
+def _local(tag):
+    return tag.rsplit("}", 1)[-1].lower() if isinstance(tag, str) else ""
+
+
+def _preview(text):
+    s = text.decode("utf-8", "replace") if isinstance(text, bytes) else str(text)
+    s = " ".join(s.split())
+    return s[:160] + ("…" if len(s) > 160 else "")
+
+
 def parse_xml(text):
-    """fresh.xml → dict (Werte in °C)."""
+    """fresh.xml → dict (Werte in °C). Namensräume (neuere Firmware: xmlns="http://www.papouch.com/…") werden ignoriert."""
     try:
         root = ET.fromstring(text)
-    except ET.ParseError as e:
-        raise TmeError(f"Antwort ist kein gültiges XML ({e})") from None
-    sns = root.find(".//sns") if root.tag != "sns" else root
+    except ET.ParseError:
+        raise TmeError(f"Antwort ist kein XML: {_preview(text)}") from None
+    els = list(root.iter())
+    sns = next((e for e in els if _local(e.tag) == "sns"), None)
+    if sns is None:   # Fallback: erstes Element mit einem Messwert-Attribut
+        sns = next((e for e in els if "val" in {k.lower() for k in e.attrib}), None)
     if sns is None:
-        raise TmeError("Antwort enthält keinen Messwert (<sns> fehlt) – ist das ein Papouch TME?")
-    st = root.find(".//status")
-    a = sns.attrib
+        raise TmeError(f"Kein Messwert im XML gefunden: {_preview(text)}")
+    st = next((e for e in els if _local(e.tag) == "status"), None)
+    a = {k.rsplit("}", 1)[-1].lower(): v for k, v in sns.attrib.items()}
     unit = int(a.get("unit", "0") or 0)
     status = int(a.get("status", "0") or 0)
     val = _num(a.get("val"))

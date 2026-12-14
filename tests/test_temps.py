@@ -99,3 +99,15 @@ def test_rename_keeps_history(app, client, tmp_path):
     app.temp_save()
     app2 = create_app(str(tmp_path), pdus=[], secure_cookies=False, temps=parse_list(f"Labor/Rack Temp={s.host}"))
     assert len(app2.temps["rack-temp"].hist) == 1
+
+
+def test_parse_namespace_and_errors():
+    d = parse_xml('<?xml version="1.0" encoding="iso-8859-1"?><root xmlns="http://www.papouch.com/xml/tme/act">'
+                  '<sns id="1" type="4" status="0" unit="0" val="215" w-min="" w-max="" e-low="-550" e-hi="1250" min="0" max="300"/>'
+                  '<status location="Labor" mac="00204A000001"/></root>')
+    assert d["temp"] == 21.5 and d["location"] == "Labor" and d["max"] == 30.0
+    from app.temps import TmeError
+    with pytest.raises(TmeError, match="kein XML: <html>"):
+        parse_xml("<html><body>Login<br></body></html>")
+    with pytest.raises(TmeError, match="Kein Messwert"):
+        parse_xml("<root><foo/></root>")

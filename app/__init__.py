@@ -15,7 +15,7 @@ from . import redfish
 from .redfish import ACTIONS, PduClient, RedfishError
 from .temps import init_temps
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
