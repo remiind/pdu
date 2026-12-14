@@ -33,7 +33,7 @@ function themeSwitch() {
   return wrap;
 }
 
-/** Seitenleiste; `active` = monitor | control | explorer | users. */
+/** Seitenleiste; `active` = monitor | control | temp | explorer | users. */
 export function sidebar(active) {
   const u = session.user;
   const key = session.pdu ? `/${session.pdu}` : '';
@@ -43,6 +43,7 @@ export function sidebar(active) {
     h('nav', null,
       a(`#/monitor${key}`, 'monitor', 'pulse', 'Monitoring'),
       a(`#/control${key}`, 'control', 'power', 'Steuerung'),
+      a('#/temp', 'temp', 'thermo', 'Temperatur'),
       u?.admin && h('div', { class: 'navsep' }, 'Verwaltung'),
       u?.admin && a(`#/explorer${key}`, 'explorer', 'code', 'Redfish-Explorer'),
       u?.admin && a('#/users', 'users', 'users', 'Benutzer')),

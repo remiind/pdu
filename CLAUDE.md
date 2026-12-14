@@ -1,6 +1,6 @@
 # CLAUDE.md – PDU
 
-Weboberfläche für Rittal-PDUs (7979310 = 10 Sockets, 7979340 = 42 Sockets, Firmware 10.2.1) über die Redfish-API: Monitoring + Socket-Steuerung. Docker-Web-App, Repo `remiind/pdu` (**public** → keine Passwörter/Zugangsdaten ins Repo, auch nicht in Tests). Sprache der Oberfläche und Doku: **Deutsch**.
+Weboberfläche für Rittal-PDUs (7979310 = 10 Sockets, 7979340 = 42 Sockets, Firmware 10.2.1) über die Redfish-API: Monitoring + Socket-Steuerung; dazu Temperatur der Papouch-TME-Thermometer. Docker-Web-App, Repo `remiind/pdu` (**public** → keine Passwörter/Zugangsdaten ins Repo, auch nicht in Tests). Sprache der Oberfläche und Doku: **Deutsch**.
 
 ## Projektregeln
 - Diese Datei bei jeder relevanten Änderung aktuell halten; `README.md` bei Bedarf anpassen.
@@ -12,21 +12,25 @@ Weboberfläche für Rittal-PDUs (7979310 = 10 Sockets, 7979340 = 42 Sockets, Fir
 ## Aufbau
 ```
 app/__init__.py   Flask-App: PDU-Liste aus PDU_LIST, JSON-API, Schaltprotokoll, Gruppen (groups.json), Hintergrund-Aktualisierung + Stand-Cache (cache/<pdu>.json), Sicherheits-Header (CSP, HSTS), HTTPS-Pflicht
+app/temps.py      Papouch TME: TmeClient liest http://<Host>/fresh.xml (Fallback tme.xml), parse_xml(), Hintergrund-Thread (TEMP_REFRESH), Verlauf je Minute (7 Tage, temps/<key>.json), API /api/temps
 app/rittalweb.py  RittalWeb: Login + setValues an der Rittal-Weboberfläche, nur zum Umbenennen
 app/redfish.py    PduClient (Collections immer einzeln parallel laden – **kein $expand**, Rittal liefert dabei gekürzte Mitglieder; Session-Token, Retry bei 401; lehnt die PDU die Session ab → Basic-Auth, `auth_mode`; Fehlermeldung nennt Code + Text der PDU für beide Wege; nach Fehlschlag 300 s keine neuen Anmeldeversuche (`AUTH_BACKOFF`, schützt vor Account-Sperre); $expand oder parallele Einzelabrufe, Cache) + normalize()
 app/auth.py       Benutzer/Login aus Plan übernommen (users.json, scrypt, Cookie pdu_session); Flag `control` (False = nur ansehen)
 app/templates/index.html  SPA, lädt js/app.js
 app/static/js/
-  app.js       Hash-Router: #/monitor[/<key>], #/control[/<key>] (Standard, auch nach dem Abmelden), #/explorer[/<key>] (Admin), #/users (Admin)
+  app.js       Hash-Router: #/monitor[/<key>], #/control[/<key>] (Standard, auch nach dem Abmelden), #/temp, #/explorer[/<key>] (Admin), #/users (Admin)
   shell.js     Seitenleiste, Farbschema, picker() = PDU-Auswahl mit Live-Leistung (/api/pdus/summary alle 10 s), every() = Polling (pausiert im Hintergrund)
   monitor.js   Kacheln, Phasen mit Auslastungsbalken, Leistungsverlauf (nur im Browser, HIST, max. 1 h), Sicherungen, Sensoren, Socket-Tabelle
   control.js   kompakte Socket-Kacheln (2 Zeilen, Name .75rem → 20 Zeichen passen, 7 Spalten bei 1920 px, `.cmain` max. 1720 px; Balkenfarbe = Gruppe; in-place aktualisiert), Ansicht **Einbau** (Standard)/Phase/Gruppe/Liste (`prefs.view`, localStorage `pdu.control2`), Filter + Suche (auch Gruppe), Auswahl + Auswahlleiste (An/Aus/Neustart/Gruppe …), Bearbeiten-Dialog (Name auf der PDU + Gruppe in der App, Doppelklick), Protokoll
+  temps.js     Seite „Temperatur“: Karten je Fühler (gruppiert nach Standort; Wert, Status, Grenzwert-Skala, 24-h-Min/Max/Ø), Verlauf (1 h/24 h/7 Tage, localStorage `pdu.temp`, Linienfarben --t0..--t3 / .ts0..3 in fester Reihenfolge, für hell+dunkel geprüft)
   icons.js     ico() Linien-Icons · plugIco(type) = Buchsen-Icon (Blick auf die Buchse) für C13/C14/C15, C19/C20/C21, Schuko – im Typ-Chip (.tchip, .pico) in Steuerung und Monitoring
   explorer.js  Redfish-Rohdaten als Baum, Links auf @odata.id
   users.js · login.js · ui.js · util.js · theme.js · api.js · session.js
 tests/mock_redfish.py  make_pdu() = generische DMTF-PDU · make_rittal() = Nachbau der echten Rittal 7979340 inkl. /cgi-bin/json.cgi (Diagnose-Paket + rittal_probe 25.11.2026); CLI: `python tests/mock_redfish.py 9101 42 rittal`
+tests/mock_tme.py      make_tme() = Papouch TME (fresh.xml wie Handbuch v2.x, `old=True` → tme.xml, state: temp/status/unit/wave); CLI `python tests/mock_tme.py 9201 23.7 Name`
 tools/rittal_probe.py  liest /cgi-bin/json.cgi der Rittal-Weboberfläche aus (createSession, getDeviceDescriptions …), nur lesend, Ausgabe ohne Passwort/Token
 tests/test_api.py      Backend-Tests gegen zwei simulierte PDUs + eine nicht erreichbare
+tests/test_temps.py    Temperatur: XML-Parser (Handbuch-Beispiel, °F, Fühlerfehler), API, Grenzwerte, Verlauf, Umbenennen
 ```
 
 ## Rittal-Besonderheiten (FW 10.2.1, echte Daten)
@@ -40,6 +44,12 @@ tests/test_api.py      Backend-Tests gegen zwei simulierte PDUs + eine nicht err
 - **Umbenennen:** Redfish speichert nichts – PATCH `UserLabel` → 400 `ErrorValidating`, `ElectricalConsumerNames` → 200, wird aber verworfen. Lösung: `set_label()` probiert einmal PATCH `UserLabel` (andere Hersteller), merkt sich bei 400 `label_via="web"` und schreibt über `app/rittalweb.py` (json.cgi `setValues`). Danach wird `UserLabel` per Redfish nachgelesen (bis 3 s), sonst Fehler 409. Leer = „Socket NN“.
 - **Weboberfläche** (`app/rittalweb.py`): `POST /cgi-bin/json.cgi`, form-urlencoded, Rumpf `befehl={json}` unkodiert. Login `createSession={"username","password","force":0}` → `{"result":0}` + Cookie `sessionId` (Auto-Logout 1800 s → App meldet nach 1500 s neu an, bei `result≠0` einmal neu). `getDeviceInfos` (deviceIndex ↔ serialNumber; Gerät 2 = PDU-SWI mit Redfish-SN), `getDeviceDescriptions` (Variablen-Index = Position in `descriptions`, leere `{}` zählen mit). Socket-Name = `Sockets.Socket NN.General.DescName` (= Redfish `UserLabel`), Regeln `maxLen 20`, `^([-_ a-zA-Z0-9]{0,20})$`. Setzen (wie Browser: `looseFocus={"focus":1}` → `setValues` → `looseFocus={"focus":0}`, am 25.11. mit `rittal_probe --set` auf der echten PDU bestätigt): `setValues={"variables":[{"deviceIndex":2,"variableIndex":139,"value":"…"}]}` (Socket 02 → 139). Zuordnung 1 h gecacht.
 - Account braucht Redfish-Rechte (`apiuser` ohne Rechte → 401 auf Session und Basic).
+
+## Temperatur (Papouch TME)
+- TME = Ethernet-Thermometer (−55…125 °C, 0,1 °C). Gelesen wird nur `GET http://<IP>/fresh.xml` (Handbuch v2.07, 2024; ältere FW `tme.xml`): `<sns status hi lo unit val min max location/>` + `<status location mac/>`; `val/min/max` = Wert × 10 in der eingestellten Einheit (`unit` 0 = °C, 1 = °F → App rechnet in °C), `status` 0 = gültig, 1 = wartet, 4 = Fühler-/Kabelfehler; `hi`/`lo` = Grenzwert über-/unterschritten (Grenzen stellt man an der TME ein). Keine Einrichtung an der TME nötig (HTTP GET/POST-„Sending“ bleibt aus). Optional Basic-Auth (`TEMP_USER`/`TEMP_PASSWORD`), falls an der TME ein Passwort gesetzt ist (ungetestet).
+- Alternativen laut Handbuch (nicht genutzt): Modbus TCP (Input-Register 0 Status, 1 Temperatur ×10, 2 Einheit), SNMP `1.3.6.1.4.1.18248.1.1.1.0` (×10).
+- `.env`: `TEMP_LIST` (wie `PDU_LIST`), `TEMP_REFRESH` (10 s). Nicht erreichbare TME: 30 s Pause. Verlauf: jede Minute ein Punkt (`None` = Lücke), 7 Tage, alle 5 min nach `$PDU_DATA/temps/<key>.json` (mit `host`; Umbenennen übernimmt den Verlauf über die Adresse). `/api/temps/history?hours=` liefert ≤ 24 h minütlich, darüber 5-Minuten-Mittel (`bucket`).
+- API: `GET /api/temps` → `{sensors:[{key,name,group,host,ok,error,temp,valid,status,statusText,hi,lo,min,max,unit,location,mac,ts,age,day{min,max,avg}}], refresh}` · `GET /api/temps/history?hours=1..168` → `{hours,step,series{key:[[ts,°C|null]]}}`.
 
 ## Ansicht „Einbau“
 - Die 42er-PDUs hängen mit **Socket 42 oben, 01 unten** (oben L3 42–29, darunter Controller, L2 28–15, unten L1 14–01; je Phase 2× C19 + 12× C13 in Blöcken). Ansicht `rack` in control.js: je Phase eine Spalte (`.rackgrid`/`.rackcol`), Spalten und Sockets in Einbaureihenfolge – `orient` `desc` (höchste Nummer oben → Spalten L3|L2|L1, absteigend) oder `asc` (umgekehrt). Gestrichelte Lücke (`.rgap`), wo der Socket-Typ wechselt. Kacheln dort einzeilig (gleiche Elemente, nur CSS: `.rackcol .srow { display: contents }` + `order`); Reihenfolge Auswahl · Nr · **Typ** (feste Breite, damit C13/C19 untereinander stehen) · Name · Gruppe · … · Schalter.
@@ -63,11 +73,12 @@ tests/test_api.py      Backend-Tests gegen zwei simulierte PDUs + eine nicht err
 - Schalten/Umbenennen braucht `control` (Admins immer). POST/PUT nur mit JSON (415).
 
 ## Konfiguration (.env)
-`PDU_LIST` (`Gruppe/Name=Host; …`; Schlüssel = slug(Name), z. B. `lab-da-pdu001` – Umbenennen erlaubt: `migrate_keys()` ordnet beim Start alte Schlüssel über die Host-Adresse aus `cache/<alt>.json` dem neuen zu und zieht groups.json, pdu-settings.json, Cache und actions.jsonl mit um), `PDU_USER`, `PDU_PASSWORD`, `PDU_VERIFY_TLS` (0), `PDU_CACHE_SECONDS` (2), `PDU_BACKGROUND` (1), `PDU_REFRESH` (10 s), `PDU_REFRESH_ACTIVE` (5 s), `PDU_HOST`/`PDU_TLS`/`PDU_HTTPS_PORT` (nur Standalone-Caddy). Gunicorn: 1 Worker (Sessions/Cache im Prozess), 16 Threads.
+`PDU_LIST` (`Gruppe/Name=Host; …`; Schlüssel = slug(Name), z. B. `lab-da-pdu001` – Umbenennen erlaubt: `migrate_keys()` ordnet beim Start alte Schlüssel über die Host-Adresse aus `cache/<alt>.json` dem neuen zu und zieht groups.json, pdu-settings.json, Cache und actions.jsonl mit um), `PDU_USER`, `PDU_PASSWORD`, `PDU_VERIFY_TLS` (0), `PDU_CACHE_SECONDS` (2), `PDU_BACKGROUND` (1), `PDU_REFRESH` (10 s), `PDU_REFRESH_ACTIVE` (5 s), `PDU_HOST`/`PDU_TLS`/`PDU_HTTPS_PORT` (nur Standalone-Caddy), `TEMP_LIST`, `TEMP_USER`/`TEMP_PASSWORD` (optional), `TEMP_REFRESH` (10 s). Gunicorn: 1 Worker (Sessions/Cache im Prozess), 16 Threads.
 
 ## Befehle
 ```bash
 python tests/mock_redfish.py 9101 42 &                   # simulierte PDU
+python tests/mock_tme.py 9201 23.7 &                     # simuliertes Thermometer (TEMP_LIST="Labor/Temp=127.0.0.1:9201")
 PDU_DATA=./data PDU_COOKIE_SECURE=0 PDU_USER=apiuser PDU_PASSWORD=mock-secret-123 PDU_LIST="Labor/Test=http://127.0.0.1:9101" flask --app "app:create_app" run -p 8098
 pytest -q tests
 for f in app/static/js/*.js; do node --check "$f"; done
@@ -76,6 +87,7 @@ docker compose up -d --build                                     # docksrv (Netz
 ```
 
 ## Status / Ideen
+- v0.6.0: Menü **Temperatur**: Papouch-TME-Thermometer (fresh.xml) mit Wert, Status, Grenzwerten, 24-h-Statistik und Verlauf (1 h/24 h/7 Tage, serverseitig gespeichert).
 - v0.5.3: „Steuerung“ ist die Startseite (ohne bzw. mit unbekanntem Hash und nach dem Abmelden).
 - v0.5.2: Socket-Typ mit Buchsen-Icon (SVG, C13/C19/Schuko); in der Ansicht „Einbau“ steht der Typ direkt hinter der Nummer → C13/C19 bündig untereinander, auch wenn eine Gruppe angezeigt wird.
 - v0.5.1: Untertitel „Rittal · Redfish“ und Hilfezeile der Steuerung entfernt; PDU-Namen in PDU_LIST umbenennbar ohne Datenverlust (Übernahme über die Adresse).

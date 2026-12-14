@@ -29,6 +29,8 @@ export const api = {
   settings: (key, patch) => call('PUT', `/api/pdus/${enc(key)}/settings`, patch),
   group: (key, ids, group) => call('PUT', `/api/pdus/${enc(key)}/groups`, { ids, group }),
   log: (key) => call('GET', `/api/log?pdu=${enc(key)}`),
+  temps: () => call('GET', '/api/temps'),
+  tempHistory: (hours) => call('GET', `/api/temps/history?hours=${hours}`),
   raw: (key, path) => call('GET', `/api/admin/redfish/${enc(key)}?path=${enc(path)}`),
   // Anmeldung
   state: () => call('GET', '/api/auth/state'),

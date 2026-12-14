@@ -13,8 +13,9 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .auth import can_control, init_auth
 from . import redfish
 from .redfish import ACTIONS, PduClient, RedfishError
+from .temps import init_temps
 
-VERSION = "0.5.3"
+VERSION = "0.6.0"
 
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -57,7 +58,7 @@ IDLE_S = float(os.environ.get("PDU_REFRESH", "10"))         # alle anderen: daue
 RETRY_S = 30                                            # nicht erreichbare PDU: Pause bis zum nächsten Versuch
 
 
-def create_app(data_dir=None, pdus=None, secure_cookies=None, background=None):
+def create_app(data_dir=None, pdus=None, secure_cookies=None, background=None, temps=None):
     app = Flask(__name__, static_folder="static", static_url_path="/static")
     data_dir = data_dir or os.environ.get("PDU_DATA", "/data")
     os.makedirs(data_dir, exist_ok=True)
@@ -360,6 +361,9 @@ def create_app(data_dir=None, pdus=None, secure_cookies=None, background=None):
         background = os.environ.get("PDU_BACKGROUND", "1") == "1"
     if background and clients:
         threading.Thread(target=refresher, name="pdu-refresher", daemon=True).start()
+
+    # ---------- Temperatur (Papouch TME) ----------
+    init_temps(app, data_dir, temps if temps is not None else parse_list(os.environ.get("TEMP_LIST", "")), background)
 
     @app.errorhandler(RedfishError)
     def redfish_error(e):

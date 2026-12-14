@@ -1,8 +1,10 @@
 // Einstieg: Anmeldung + Hash-Router
 //   #/monitor[/<pdu>]   Monitoring    #/control[/<pdu>]   Steuerung
+//   #/temp              Temperatur (Papouch TME)
 //   #/explorer[/<pdu>]  Redfish-Explorer (Admin)          #/users   Benutzer (Admin)
 import { renderMonitor } from './monitor.js';
 import { renderControl } from './control.js';
+import { renderTemps } from './temps.js';
 import { renderExplorer } from './explorer.js';
 import { renderUsers } from './users.js';
 import { renderLogin } from './login.js';
@@ -17,13 +19,14 @@ async function route() {
   const my = ++seq;
   try { await current?.destroy?.(); } catch (e) { console.error(e); }
   current = null;
-  const m = location.hash.match(/^#\/(monitor|control|explorer|users)(?:\/([\w-]+))?/);
+  const m = location.hash.match(/^#\/(monitor|control|temp|explorer|users)(?:\/([\w-]+))?/);
   const [, view = 'control', key = ''] = m || [];
-  const titles = { monitor: 'Monitoring', control: 'Steuerung', explorer: 'Redfish-Explorer', users: 'Benutzer' };
+  const titles = { monitor: 'Monitoring', control: 'Steuerung', temp: 'Temperatur', explorer: 'Redfish-Explorer', users: 'Benutzer' };
   let v;
   if (view === 'users' && session.user?.admin) v = await renderUsers(root);
   else if (view === 'explorer' && session.user?.admin) v = await renderExplorer(root, key);
   else if (view === 'control') v = await renderControl(root, key);
+  else if (view === 'temp') v = await renderTemps(root);
   else v = await renderMonitor(root, key);
   document.title = `${titles[view] || 'Monitoring'} · PDU`;
   if (my !== seq) { await v?.destroy?.(); return; }
